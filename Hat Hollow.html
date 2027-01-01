@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hat Hollow</title>
+<meta name="claude:search" content="Hat Hollow is a first-person VR and browser game with a big climbable plaza. You move by pushing with your hands and try on hats and backpacks.">
+<style>
+:root{color-scheme:dark}
+html,body{margin:0;height:100%;overflow:hidden;background:#123;color:#fff;font-family:system-ui,sans-serif;touch-action:none}
+#ui{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#102030dd;text-align:center;padding:20px}
+button{font:inherit;padding:12px 24px;border:0;border-radius:8px;background:#e67e22;color:#fff}
+</style>
+</head>
+<body>
+<div id="ui"><h1>Hat Hollow</h1>
+<p>Touch or click an item to wear it.<br>VR: push with your hands. Computer: WASD, drag, Space to jump. Phone: hold to walk, drag to look.</p>
+<button id="play">Play</button><button id="vr" hidden>Play in VR</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),V=()=>new THREE.Vector3();
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x8ecdf0);
+scene.fog=new THREE.Fog(0x8ecdf0,18,45);
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.05,80);camera.position.y=1.6;
+const rig=new THREE.Group();rig.add(camera);scene.add(rig);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
+renderer.xr.enabled=true;document.body.prepend(renderer.domElement);
+onresize=()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)};
+scene.add(new THREE.HemisphereLight(0xbfdcff,0x4a4030,.65));
+const sun=new THREE.DirectionalLight(0xffe2b0,1.1);sun.position.set(12,18,8);scene.add(sun);
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
+sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0005;
+Object.assign(sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,far:50});
+// gradient sky
+const sky=document.createElement('canvas');sky.width=2;sky.height=256;
+const sg=sky.getContext('2d'),grad=sg.createLinearGradient(0,0,0,256);
+grad.addColorStop(0,'#2f6fc4');grad.addColorStop(.5,'#cfe6f5');grad.addColorStop(1,'#cfe6f5');
+sg.fillStyle=grad;sg.fillRect(0,0,2,256);
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(60,24,16),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sky),side:THREE.BackSide,fog:false})));
+
+// grainy surface texture made in code
+function grain(repeat){
+  const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+  g.fillStyle='#ddd';g.fillRect(0,0,256,256);
+  for(let i=0;i<9000;i++){const v=110+Math.random()*145|0;g.fillStyle=`rgb(${v},${v},${v})`;g.fillRect(Math.random()*256,Math.random()*256,2,2+Math.random()*5)}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(repeat,repeat);t.anisotropy=4;return t;
+}
+const rough=grain(1);
+const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.85,map:rough,bumpMap:rough,bumpScale:.015});
+function mesh(geo,c,x,y,z,parent=scene){const m=new THREE.Mesh(geo,mat(c));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;parent.add(m);return m}
+const box=(w,h,d,c,x,y,z,p)=>mesh(new THREE.BoxGeometry(w,h,d),c,x,y,z,p);
+const cyl=(a,b,h,c,x,y,z,p,n=14)=>mesh(new THREE.CylinderGeometry(a,b,h,n),c,x,y,z,p);
+
+// plaza: floor, round wall, climbing blocks, trees
+const ground=cyl(15,15,.1,0x5d8f3e,0,-.05,0,scene,48);
+ground.material.map=ground.material.bumpMap=grain(12);
+// blades of grass
+const blades=new THREE.InstancedMesh(new THREE.ConeGeometry(.02,.16,3),new THREE.MeshLambertMaterial({color:0x6fa84a}),4000),o=new THREE.Object3D();
+for(let i=0;i<4000;i++){
+  const a=Math.random()*6.283,r=Math.sqrt(Math.random())*14.6;
+  o.position.set(Math.sin(a)*r,.06,Math.cos(a)*r);o.rotation.set(Math.random()*.4-.2,a,Math.random()*.4-.2);
+  o.scale.y=.5+Math.random();o.updateMatrix();blades.setMatrixAt(i,o.matrix);
+}
+scene.add(blades);
+for(let i=0;i<32;i++){const a=i/32*6.283;box(3.1,4,.4,i%2?0xb5835a:0xa8764f,Math.sin(a)*15.2,2,Math.cos(a)*15.2).rotation.y=a}
+const blocks=[];
+function block(x,z,w,d,h,c){box(w,h,d,c,x,h/2,z);blocks.push({x,z,w:w/2,d:d/2,h})}
+[[-8,2,.3],[-9.5,0,.9],[-10,-2.5,1.6],[-9,-5,2.3],[8,3,.3],[9.5,1,1],[10,-2,1.8],[8.5,-5,2.5],[-3,8,.5],[3,8,1]]
+.forEach(([x,z,h],i)=>block(x,z,2,2,h,[0x9a9a92,0x8b6b47,0x7d7f78,0xa89172][i%4]));
+const trees=[[-7,9],[7,9],[-12,-6],[12,-5],[0,12]];
+for(const [x,z] of trees)block(x,z,.8,.8,3,0x6a4526);
+// single leaves, each swaying with its own timing
+const wind={value:0},leafGeo=new THREE.CircleGeometry(.14,5);leafGeo.scale(1,.55,1);
+const leafMat=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,emissive:0x0c1a08});
+leafMat.onBeforeCompile=s=>{
+  s.uniforms.wind=wind;
+  s.vertexShader='uniform float wind;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+    float ph=instanceMatrix[3].x*2.1+instanceMatrix[3].y*1.7+instanceMatrix[3].z*2.9;
+    transformed.x+=sin(wind*1.6+ph)*.05;
+    transformed.z+=sin(wind*3.1+ph)*(.03+position.x*.35);`);
+};
+const leaves=new THREE.InstancedMesh(leafGeo,leafMat,3500),leaf=new THREE.Object3D(),tint=new THREE.Color();
+for(let i=0;i<3500;i++){
+  const [x,z]=trees[i%5],d=V().set(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize().multiplyScalar(Math.cbrt(Math.random()));
+  leaf.position.set(x+d.x*1.7,3.9+d.y*1.2,z+d.z*1.7);
+  leaf.rotation.set(Math.random()*6,Math.random()*6,Math.random()*6);leaf.updateMatrix();
+  leaves.setMatrixAt(i,leaf.matrix);leaves.setColorAt(i,tint.setHSL(.24+Math.random()*.08,.55,.2+Math.random()*.2));
+}
+leaves.castShadow=true;scene.add(leaves);
+function sign(text,w,x,y,z){
+  const c=document.createElement('canvas');c.width=512;c.height=128;const g=c.getContext('2d');
+  g.fillStyle='#3b2412';g.fillRect(0,0,512,128);g.fillStyle='#ffe9b0';g.font='bold 60px sans-serif';
+  g.textAlign='center';g.textBaseline='middle';g.fillText(text,256,68);
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(w,w/4),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)}));
+  m.position.set(x,y,z);scene.add(m);
+}
+sign('HAT HOLLOW',6,0,4,-9);sign('HATS',1.6,-2.6,2,-5);sign('BACKPACKS',1.6,2.6,2,-5);
+
+// cosmetics, each built around its own centre
+const HATS={
+  'Top hat':g=>{cyl(.24,.24,.04,0x222222,0,0,0,g);cyl(.15,.15,.3,0x222222,0,.16,0,g);cyl(.155,.155,.06,0xc0392b,0,.06,0,g)},
+  'Cap':g=>{mesh(new THREE.SphereGeometry(.18,14,8,0,6.283,0,1.57),0x2f7be0,0,0,0,g);box(.2,.025,.17,0x2f7be0,0,0,.22,g)},
+  'Crown':g=>{cyl(.17,.17,.08,0xf1c40f,0,.02,0,g);for(let i=0;i<6;i++)cyl(0,.04,.12,0xf1c40f,Math.sin(i*1.047)*.14,.12,Math.cos(i*1.047)*.14,g,6)},
+  'Party':g=>{cyl(0,.15,.36,0xff5fa2,0,.16,0,g);mesh(new THREE.SphereGeometry(.05,8,8),0xffee55,0,.36,0,g)}
+};
+const PACKS={
+  'School bag':g=>{box(.36,.42,.18,0x27ae60,0,0,0,g);box(.28,.16,.06,0x1e8449,0,-.08,-.11,g)},
+  'Jetpack':g=>{for(const x of[-.11,.11]){cyl(.09,.09,.44,0xbdc3c7,x,0,0,g);cyl(.04,.08,.14,0xff7b00,x,-.29,0,g)}},
+  'Wings':g=>{for(const s of[-1,1]){box(.5,.16,.03,0xffffff,s*.28,.08,0,g).rotation.z=s*.5;box(.36,.13,.03,0xe4ecf5,s*.22,-.08,0,g).rotation.z=s*.15}}
+};
+let worn={hat:null,pack:null};
+try{worn=Object.assign(worn,JSON.parse(localStorage.getItem('hollow')))}catch(e){}
+
+// mannequin shows your outfit; your own body shows when you look down
+function monkeyBody(g){
+  box(.5,.55,.3,0x6b4a2f,0,1.05,0,g);box(.3,.25,.04,0xc69c6d,0,1,.16,g);
+  for(const x of[-.34,.34])box(.14,.65,.16,0x6b4a2f,x,.98,0,g);
+}
+const doll=new THREE.Group();doll.position.set(0,0,-6);scene.add(doll);monkeyBody(doll);
+mesh(new THREE.SphereGeometry(.24,16,12),0x6b4a2f,0,1.55,0,doll);
+for(const x of[-.08,.08])mesh(new THREE.SphereGeometry(.035,8,8),0x111111,x,1.6,.22,doll);
+const me=new THREE.Group(),torso=new THREE.Group();scene.add(me);me.add(torso);torso.position.z=-.2;monkeyBody(torso);
+let outfit=[];
+function dress(){
+  outfit.forEach(g=>g.parent.remove(g));outfit=[];
+  const add=(make,parent,y,z)=>{if(!make)return;const g=new THREE.Group();g.position.set(0,y,z);make(g);parent.add(g);outfit.push(g)};
+  add(HATS[worn.hat],doll,1.76,0);add(PACKS[worn.pack],doll,1.07,-.25);add(PACKS[worn.pack],torso,1.07,-.25);
+  try{localStorage.setItem('hollow',JSON.stringify(worn))}catch(e){}
+}
+dress();
+
+// shop stands
+const stands=[];
+function stand(slot,name,make,x,z){
+  cyl(.25,.3,.8,0x8d6748,x,.4,z);blocks.push({x,z,w:.25,d:.25,h:.8});
+  const g=new THREE.Group();g.position.set(x,1.1,z);make(g);scene.add(g);
+  g.userData={slot,name};stands.push(g);
+}
+Object.entries(HATS).forEach(([n,f],i)=>stand('hat',n,f,-1.4-i*.8,-5+i*.5));
+Object.entries(PACKS).forEach(([n,f],i)=>stand('pack',n,f,1.4+i*.9,-5+i*.6));
+
+let ac;
+function beep(f,to,len,vol){
+  if(!ac)return;const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();
+  o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+len);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+len);
+}
+// blocky-game style grass crunch, made from noise
+let walked=0;
+function noise(len,freq,vol,loop){
+  const b=ac.createBuffer(1,ac.sampleRate*len|0,ac.sampleRate),d=b.getChannelData(0);
+  let g=1;
+  for(let i=0;i<d.length;i++){
+    if(!loop&&i%500===0)g=.2+Math.random()*.8;
+    d[i]=(Math.random()*2-1)*g*(loop?1:1-i/d.length);
+  }
+  const s=ac.createBufferSource(),f=ac.createBiquadFilter(),a=ac.createGain();
+  s.buffer=b;s.loop=!!loop;f.frequency.value=freq;a.gain.value=vol;
+  s.connect(f).connect(a).connect(ac.destination);s.start();
+}
+const grass=()=>{if(ac)noise(.16,1300+Math.random()*700,.5)};
+function ambience(){
+  noise(3,350,.06,true);
+  setInterval(()=>{
+    if(!playing||Math.random()<.4)return;
+    const f=2200+Math.random()*1200;
+    for(let i=0;i<3;i++)setTimeout(()=>beep(f,f*1.3,.09,.05),i*130);
+  },2500);
+}
+let cool=0;
+function wear(s){
+  if(cool>0)return;cool=.6;const {slot,name}=s.userData;
+  worn[slot]=worn[slot]===name?null:name;dress();beep(500,1000,.2,.2);
+}
+
+const vel=V(),hands=[0,1].map(i=>{
+  const grip=renderer.xr.getControllerGrip(i);rig.add(grip);
+  const m=mesh(new THREE.SphereGeometry(.1,12,10),0x3d2a1a,0,0,0,rig);m.visible=false;
+  return {grip,m,last:V(),down:false};
+});
+const solid=(p,r)=>p.y<r||Math.hypot(p.x,p.z)>15-r||blocks.some(b=>Math.abs(p.x-b.x)<b.w+r&&Math.abs(p.z-b.z)<b.d+r&&p.y<b.h+r);
+const groundAt=(x,z,feet)=>blocks.reduce((g,b)=>Math.abs(x-b.x)<b.w+.1&&Math.abs(z-b.z)<b.d+.1&&b.h<=feet+.3?Math.max(g,b.h):g,0);
+function slide(head,dx,dz){
+  const feet=rig.position.y+(renderer.xr.isPresenting?.6:0);
+  const free=(x,z)=>Math.hypot(x,z)<14.7&&!blocks.some(b=>Math.abs(x-b.x)<b.w+.25&&Math.abs(z-b.z)<b.d+.25&&b.h>feet+.3);
+  if(free(head.x+dx,head.z)){head.x+=dx;rig.position.x+=dx}
+  if(free(head.x,head.z+dz)){head.z+=dz;rig.position.z+=dz}
+}
+
+let playing=false,yaw=0,pitch=0,walk=false,px=0,py=0;
+const keys={},cv=renderer.domElement,ray=new THREE.Raycaster();
+onkeydown=e=>keys[e.code]=1;onkeyup=e=>keys[e.code]=0;
+cv.onpointerdown=e=>{px=e.clientX;py=e.clientY;walk=e.pointerType==='touch'};
+cv.onpointermove=e=>{if(e.buttons){yaw-=e.movementX*.005;pitch=Math.max(-1.2,Math.min(1.2,pitch-e.movementY*.005))}};
+onpointercancel=()=>walk=false;
+onpointerup=e=>{
+  walk=false;
+  if(!playing||e.target!==cv||Math.hypot(e.clientX-px,e.clientY-py)>8)return;
+  ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera);
+  const h=ray.intersectObjects(stands,true)[0];
+  if(h&&h.distance<6){let o=h.object;while(!o.userData.slot)o=o.parent;wear(o)}
+};
+function start(){if(!ac){ac=new AudioContext();ambience()}ac.resume();rig.position.set(0,0,0);vel.set(0,0,0);hands.forEach(h=>h.down=false);playing=true;$('ui').style.display='none'}
+$('play').onclick=start;
+if(navigator.xr)navigator.xr.isSessionSupported('immersive-vr').then(ok=>$('vr').hidden=!ok).catch(()=>{});
+$('vr').onclick=async()=>{
+  try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
+    await renderer.xr.setSession(s);start();
+    s.onend=()=>{playing=false;$('ui').style.display='flex'};
+  }catch(e){$('vr').textContent='VR is blocked here'}
+};
+
+const clock=new THREE.Clock();
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(clock.getDelta(),.05);cool-=dt;wind.value+=dt;
+  doll.rotation.y+=dt*.6;stands.forEach(s=>s.rotation.y+=dt);
+  if(playing){
+    const vr=renderer.xr.isPresenting;
+    if(!vr)camera.rotation.set(pitch,yaw,0,'YXZ');
+    const head=camera.getWorldPosition(V()),dir=camera.getWorldDirection(V()).setY(0).normalize();
+    for(const h of hands)h.m.visible=vr;
+    if(vr){
+      const eye=head.clone().sub(rig.position),push=V();let n=0;
+      for(const h of hands){
+        const local=h.grip.position.clone().sub(eye).multiplyScalar(1.6).add(eye);
+        const w=local.clone().add(rig.position),touch=solid(w,.1);
+        if(touch&&h.down){push.sub(local.clone().sub(h.last));n++}
+        if(touch&&!h.down){if(w.y<.1)grass();else beep(160,60,.1,.3)}
+        h.down=touch;h.last.copy(local);h.m.position.copy(local);
+        const s=stands.find(s=>s.position.distanceTo(w)<.3);
+        if(s&&h.item!==s)wear(s);h.item=s;
+      }
+      if(n){push.divideScalar(n);vel.copy(push).divideScalar(dt).clampLength(0,7)}
+      else{vel.y-=9.8*dt;push.copy(vel).multiplyScalar(dt)}
+      slide(head,push.x,push.z);
+      const low=groundAt(head.x,head.z,rig.position.y+.6)-.6;
+      rig.position.y=Math.min(6,rig.position.y+push.y);
+      if(rig.position.y<=low){rig.position.y=low;vel.y=Math.max(0,vel.y);if(!n){vel.x*=.85;vel.z*=.85}}
+    }else{
+      const f=(keys.KeyW?1:0)-(keys.KeyS?1:0)+(walk?1:0),s=(keys.KeyD?1:0)-(keys.KeyA?1:0),sp=3.5*dt;
+      slide(head,(dir.x*f-dir.z*s)*sp,(dir.z*f+dir.x*s)*sp);
+      const low=groundAt(head.x,head.z,rig.position.y);
+      if(keys.Space&&rig.position.y<=low+.01)vel.y=5.5;
+      vel.y-=12*dt;rig.position.y+=vel.y*dt;
+      walked+=f||s?sp:0;
+      if(rig.position.y<=low){
+        if(low===0&&(vel.y<-2||walked>.7)){grass();walked=0}
+        rig.position.y=low;vel.y=0;
+      }
+    }
+    me.position.set(head.x,rig.position.y,head.z);
+    me.rotation.y=Math.atan2(dir.x,dir.z);
+  }
+  renderer.render(scene,camera);
+});
+</script>
+</body>
+</html>
